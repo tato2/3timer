@@ -1,0 +1,1003 @@
+<!DOCTYPE html>
+<html lang="ja" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>3連マルチタイマー</title>
+    <style>
+        /* カラー変数・デザイントークン（ライト / ダークモード対応） */
+        :root {
+            --bg-app: #f8fafc;
+            --bg-header: rgba(255, 255, 255, 0.88);
+            --bg-card: #ffffff;
+            --bg-subtle: #f1f5f9;
+            --bg-subtle-hover: #e2e8f0;
+            --border-color: #e2e8f0;
+            --text-primary: #0f172a;
+            --text-secondary: #475569;
+            --text-muted: #94a3b8;
+            --ring-track: #f1f5f9;
+            --shadow-card: 0 2px 8px -2px rgba(15, 23, 42, 0.06);
+            --btn-pause-bg: #334155;
+            --btn-pause-hover: #1e293b;
+        }
+
+        html.dark {
+            --bg-app: #020617;
+            --bg-header: rgba(15, 23, 42, 0.88);
+            --bg-card: #0f172a;
+            --bg-subtle: #1e293b;
+            --bg-subtle-hover: #334155;
+            --border-color: #1e293b;
+            --text-primary: #f8fafc;
+            --text-secondary: #cbd5e1;
+            --text-muted: #64748b;
+            --ring-track: #1e293b;
+            --shadow-card: 0 4px 12px -2px rgba(0, 0, 0, 0.35);
+            --btn-pause-bg: #334155;
+            --btn-pause-hover: #475569;
+        }
+
+        /* カードごとのテーマカラー */
+        .theme-indigo {
+            --accent: #6366f1;
+            --accent-hover: #4f46e5;
+            --accent-soft: rgba(99, 102, 241, 0.14);
+            --accent-border: rgba(99, 102, 241, 0.55);
+        }
+        .theme-emerald {
+            --accent: #10b981;
+            --accent-hover: #059669;
+            --accent-soft: rgba(16, 185, 129, 0.14);
+            --accent-border: rgba(16, 185, 129, 0.55);
+        }
+        .theme-amber {
+            --accent: #f59e0b;
+            --accent-hover: #d97706;
+            --accent-soft: rgba(245, 158, 11, 0.14);
+            --accent-border: rgba(245, 158, 11, 0.55);
+        }
+
+        /* リセット＆ベーススタイル */
+        *, *::before, *::after {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Sans", "Noto Sans JP", sans-serif;
+            background-color: var(--bg-app);
+            color: var(--text-primary);
+            height: 100dvh;
+            width: 100vw;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            transition: background-color 0.25s ease, color 0.25s ease;
+            user-select: none;
+        }
+
+        /* ヘッダー */
+        .app-header {
+            flex: none;
+            height: 48px;
+            padding: 0 16px;
+            background-color: var(--bg-header);
+            border-bottom: 1px solid var(--border-color);
+            backdrop-filter: blur(8px);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            z-index: 10;
+        }
+
+        .header-brand {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .brand-icon {
+            width: 28px;
+            height: 28px;
+            border-radius: 8px;
+            background-color: #4f46e5;
+            color: #ffffff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .brand-title {
+            font-size: 16px;
+            font-weight: 700;
+            letter-spacing: -0.01em;
+        }
+
+        .header-actions {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .icon-btn {
+            background: transparent;
+            border: none;
+            color: var(--text-secondary);
+            padding: 6px 10px;
+            border-radius: 8px;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            transition: background-color 0.15s ease, color 0.15s ease;
+        }
+
+        .icon-btn:hover {
+            background-color: var(--bg-subtle);
+            color: var(--text-primary);
+        }
+
+        /* メイングリッド（1画面完全フィット） */
+        .timers-grid {
+            flex: 1;
+            min-height: 0;
+            width: 100%;
+            max-width: 1280px;
+            margin: 0 auto;
+            padding: 10px;
+            display: grid;
+            grid-template-columns: 1fr;
+            grid-template-rows: repeat(3, minmax(0, 1fr));
+            gap: 10px;
+        }
+
+        @media (min-width: 768px) {
+            .app-header {
+                height: 54px;
+                padding: 0 24px;
+            }
+            .timers-grid {
+                padding: 20px;
+                grid-template-columns: repeat(3, minmax(0, 1fr));
+                grid-template-rows: 1fr;
+                gap: 20px;
+            }
+        }
+
+        /* タイマーカード */
+        .timer-card {
+            background-color: var(--bg-card);
+            border: 1.5px solid var(--border-color);
+            border-radius: 18px;
+            padding: 10px 14px;
+            box-shadow: var(--shadow-card);
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            min-height: 0;
+            transition: border-color 0.25s ease, background-color 0.25s ease, box-shadow 0.25s ease;
+        }
+
+        @media (min-width: 768px) {
+            .timer-card {
+                padding: 18px 20px;
+                border-radius: 22px;
+            }
+        }
+
+        /* 状態クラス（すべて単一トークンで管理） */
+        .timer-card.is-running {
+            border-color: var(--accent-border);
+        }
+
+        .timer-card.is-finished {
+            border-color: #f43f5e;
+            box-shadow: 0 0 0 2px rgba(244, 63, 94, 0.35);
+            animation: cardPulse 1s ease-in-out infinite;
+        }
+
+        @keyframes cardPulse {
+            0%, 100% { background-color: var(--bg-card); }
+            50% { background-color: rgba(244, 63, 94, 0.14); }
+        }
+
+        /* カード上部：タイトル入力＆バッジ */
+        .card-header {
+            flex: none;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+
+        .label-input {
+            flex: 1;
+            min-width: 0;
+            background: transparent;
+            border: 1px solid transparent;
+            border-radius: 6px;
+            padding: 2px 6px;
+            font-size: 14px;
+            font-weight: 700;
+            color: var(--text-primary);
+            outline: none;
+            transition: background-color 0.15s, border-color 0.15s;
+        }
+
+        @media (min-width: 768px) {
+            .label-input {
+                font-size: 17px;
+                padding: 4px 8px;
+            }
+        }
+
+        .label-input:hover, .label-input:focus {
+            background-color: var(--bg-subtle);
+            border-color: var(--border-color);
+        }
+
+        .status-badge {
+            flex: none;
+            font-size: 11px;
+            font-weight: 700;
+            padding: 3px 9px;
+            border-radius: 999px;
+            background-color: var(--bg-subtle);
+            color: var(--text-secondary);
+            transition: background-color 0.2s, color 0.2s;
+        }
+
+        .timer-card.is-running .status-badge {
+            background-color: var(--accent-soft);
+            color: var(--accent);
+        }
+
+        .timer-card.is-finished .status-badge {
+            background-color: #f43f5e;
+            color: #ffffff;
+        }
+
+        /* カード中央：プログレスリング＆時間表示 */
+        .card-center {
+            flex: 1;
+            min-height: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            margin: 2px 0;
+        }
+
+        .ring-wrapper {
+            position: relative;
+            height: 100%;
+            max-height: 115px;
+            aspect-ratio: 1 / 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        @media (min-width: 768px) {
+            .ring-wrapper {
+                max-height: 210px;
+            }
+        }
+
+        .ring-svg {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        .ring-track {
+            fill: none;
+            stroke: var(--ring-track);
+            stroke-width: 6.5;
+        }
+
+        .ring-progress {
+            fill: none;
+            stroke: var(--accent);
+            stroke-width: 6.5;
+            stroke-linecap: round;
+            transform: rotate(-90deg);
+            transform-origin: 50% 50%;
+            transition: stroke 0.25s ease;
+        }
+
+        .timer-card.is-finished .ring-progress {
+            stroke: #f43f5e;
+        }
+
+        .time-overlay {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            pointer-events: none;
+        }
+
+        .time-display {
+            font-size: 26px;
+            font-weight: 800;
+            line-height: 1.1;
+            letter-spacing: -0.02em;
+            font-variant-numeric: tabular-nums;
+            color: var(--text-primary);
+        }
+
+        @media (min-width: 768px) {
+            .time-display {
+                font-size: 46px;
+            }
+        }
+
+        .preset-display {
+            font-size: 10px;
+            font-weight: 600;
+            color: var(--text-muted);
+            margin-top: 2px;
+            font-variant-numeric: tabular-nums;
+        }
+
+        @media (min-width: 768px) {
+            .preset-display {
+                font-size: 12px;
+                margin-top: 4px;
+            }
+        }
+
+        /* カード下部：コントロールボタン群 */
+        .card-controls {
+            flex: none;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        @media (min-width: 768px) {
+            .card-controls {
+                gap: 10px;
+            }
+        }
+
+        .adjust-row {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 6px;
+        }
+
+        .btn-adjust {
+            border: none;
+            border-radius: 10px;
+            padding: 6px 4px;
+            background-color: var(--bg-subtle);
+            color: var(--text-primary);
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: background-color 0.15s, transform 0.1s;
+        }
+
+        @media (min-width: 768px) {
+            .btn-adjust {
+                padding: 10px 6px;
+                font-size: 13px;
+                border-radius: 12px;
+            }
+        }
+
+        .btn-adjust:hover {
+            background-color: var(--bg-subtle-hover);
+        }
+
+        .btn-adjust:active {
+            transform: scale(0.95);
+        }
+
+        .btn-adjust.is-minor {
+            color: var(--text-secondary);
+            font-weight: 600;
+            font-size: 11px;
+        }
+
+        @media (min-width: 768px) {
+            .btn-adjust.is-minor {
+                font-size: 12px;
+            }
+        }
+
+        .action-row {
+            display: grid;
+            grid-template-columns: 2fr 1fr;
+            gap: 8px;
+        }
+
+        .btn-primary {
+            border: none;
+            border-radius: 12px;
+            padding: 8px 12px;
+            background-color: var(--accent);
+            color: #ffffff;
+            font-size: 13px;
+            font-weight: 700;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            transition: background-color 0.15s, transform 0.1s;
+        }
+
+        @media (min-width: 768px) {
+            .btn-primary {
+                padding: 12px 16px;
+                font-size: 15px;
+                border-radius: 14px;
+            }
+        }
+
+        .btn-primary:hover {
+            background-color: var(--accent-hover);
+        }
+
+        .btn-primary:active {
+            transform: scale(0.97);
+        }
+
+        .timer-card.is-running .btn-primary {
+            background-color: var(--btn-pause-bg);
+        }
+
+        .timer-card.is-running .btn-primary:hover {
+            background-color: var(--btn-pause-hover);
+        }
+
+        .timer-card.is-finished .btn-primary {
+            background-color: #e11d48;
+        }
+
+        .timer-card.is-finished .btn-primary:hover {
+            background-color: #be123c;
+        }
+
+        .btn-reset {
+            border: none;
+            border-radius: 12px;
+            padding: 8px 8px;
+            background-color: var(--bg-subtle);
+            color: var(--text-secondary);
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+            transition: background-color 0.15s, color 0.15s, transform 0.1s;
+        }
+
+        @media (min-width: 768px) {
+            .btn-reset {
+                padding: 12px 10px;
+                font-size: 14px;
+                border-radius: 14px;
+            }
+        }
+
+        .btn-reset:hover {
+            background-color: var(--bg-subtle-hover);
+            color: var(--text-primary);
+        }
+
+        .btn-reset:active {
+            transform: scale(0.97);
+        }
+
+        /* トースト通知 */
+        .toast {
+            position: fixed;
+            bottom: 16px;
+            left: 50%;
+            transform: translateX(-50%) translateY(10px);
+            background-color: #1e293b;
+            color: #ffffff;
+            padding: 8px 18px;
+            border-radius: 999px;
+            font-size: 13px;
+            font-weight: 600;
+            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.25);
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.25s ease, transform 0.25s ease;
+            z-index: 50;
+        }
+
+        html.dark .toast {
+            background-color: #f8fafc;
+            color: #0f172a;
+        }
+
+        .toast.is-visible {
+            opacity: 1;
+            transform: translateX(-50%) translateY(0);
+        }
+
+        .hide-mobile {
+            display: none;
+        }
+        @media (min-width: 640px) {
+            .hide-mobile {
+                display: inline;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- コンパクトヘッダー -->
+    <header class="app-header">
+        <div class="header-brand">
+            <div class="brand-icon">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="10"></circle>
+                    <polyline points="12 6 12 12 16 14"></polyline>
+                </svg>
+            </div>
+            <h1 class="brand-title">3連マルチタイマー</h1>
+        </div>
+
+        <div class="header-actions">
+            <button type="button" id="resetAllBtn" class="icon-btn" title="すべてのタイマーを初期値に戻す">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+                    <path d="M3 3v5h5"></path>
+                </svg>
+                <span class="hide-mobile">全てリセット</span>
+            </button>
+            <button type="button" id="soundToggleBtn" class="icon-btn" title="アラーム音のオン/オフ"></button>
+            <button type="button" id="themeToggleBtn" class="icon-btn" title="ライト/ダークテーマ切替"></button>
+        </div>
+    </header>
+
+    <!-- 3つのタイマーを配置するメインエリア -->
+    <main id="timersContainer" class="timers-grid"></main>
+
+    <!-- トースト通知 -->
+    <div id="toast" class="toast"></div>
+
+    <script>
+        /**
+         * Web Audio API を使用した優しいアラーム音管理
+         */
+        class SoundManager {
+            constructor() {
+                this.ctx = null;
+                this.enabled = true;
+                this.activeInterval = null;
+            }
+
+            init() {
+                try {
+                    if (!this.ctx) {
+                        const AudioContext = window.AudioContext || window.webkitAudioContext;
+                        if (AudioContext) {
+                            this.ctx = new AudioContext();
+                        }
+                    }
+                    if (this.ctx && this.ctx.state === 'suspended') {
+                        this.ctx.resume();
+                    }
+                } catch (e) {
+                    // AudioContext制限環境でもエラーで止めない
+                }
+            }
+
+            playChime() {
+                if (!this.enabled) return;
+                try {
+                    this.init();
+                    if (!this.ctx) return;
+                    const now = this.ctx.currentTime;
+                    const freqs = [1046.50, 1318.51, 1567.98]; // C6, E6, G6
+
+                    freqs.forEach((freq, idx) => {
+                        const osc = this.ctx.createOscillator();
+                        const gain = this.ctx.createGain();
+                        osc.type = 'sine';
+                        osc.frequency.setValueAtTime(freq, now + idx * 0.11);
+
+                        gain.gain.setValueAtTime(0, now + idx * 0.11);
+                        gain.gain.linearRampToValueAtTime(0.16, now + idx * 0.11 + 0.03);
+                        gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.11 + 0.85);
+
+                        osc.connect(gain);
+                        gain.connect(this.ctx.destination);
+                        osc.start(now + idx * 0.11);
+                        osc.stop(now + idx * 0.11 + 0.9);
+                    });
+                } catch (e) {
+                    // 再生エラーは無視
+                }
+            }
+
+            startAlarmLoop() {
+                if (this.activeInterval) return;
+                this.playChime();
+                this.activeInterval = setInterval(() => {
+                    this.playChime();
+                }, 1800);
+            }
+
+            stopAlarmLoop() {
+                if (this.activeInterval) {
+                    clearInterval(this.activeInterval);
+                    this.activeInterval = null;
+                }
+            }
+        }
+
+        const soundManager = new SoundManager();
+
+        // 3つのタイマー初期設定
+        const TIMER_CONFIGS = [
+            { themeClass: 'theme-indigo', defaultLabel: 'Youtube', defaultMinutes: 60 },
+            { themeClass: 'theme-emerald', defaultLabel: 'ショート動画', defaultMinutes: 30 },
+            { themeClass: 'theme-amber', defaultLabel: 'ゲーム', defaultMinutes: 90 }
+        ];
+
+        const timers = TIMER_CONFIGS.map((cfg, index) => ({
+            id: index,
+            label: cfg.defaultLabel,
+            themeClass: cfg.themeClass,
+            initialSeconds: cfg.defaultMinutes * 60,
+            remainingSeconds: cfg.defaultMinutes * 60,
+            isRunning: false,
+            isFinished: false,
+            endTime: null
+        }));
+
+        const RING_RADIUS = 52;
+        const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+
+        /**
+         * 秒数を MM:SS または H:MM:SS に整形
+         */
+        function formatTime(totalSeconds) {
+            const sec = Math.max(0, Math.ceil(totalSeconds));
+            const hours = Math.floor(sec / 3600);
+            const minutes = Math.floor((sec % 3600) / 60);
+            const seconds = sec % 60;
+            const pad = (n) => String(n).padStart(2, '0');
+            return hours > 0
+                ? `${hours}:${pad(minutes)}:${pad(seconds)}`
+                : `${pad(minutes)}:${pad(seconds)}`;
+        }
+
+        /**
+         * トースト表示
+         */
+        let toastTimer = null;
+        function showToast(message) {
+            const toast = document.getElementById('toast');
+            toast.textContent = message;
+            toast.classList.add('is-visible');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                toast.classList.remove('is-visible');
+            }, 2200);
+        }
+
+        /**
+         * 3枚のタイマーカードを生成
+         */
+        function renderInitialCards() {
+            const container = document.getElementById('timersContainer');
+            container.innerHTML = timers.map(timer => `
+                <section id="timer-card-${timer.id}" class="timer-card ${timer.themeClass}">
+                    <div class="card-header">
+                        <input
+                            type="text"
+                            id="label-${timer.id}"
+                            class="label-input"
+                            value="${timer.label}"
+                            maxlength="20"
+                            aria-label="タイマー名"
+                            onchange="updateLabel(${timer.id}, this.value)"
+                        />
+                        <span id="status-${timer.id}" class="status-badge">待機中</span>
+                    </div>
+
+                    <div class="card-center">
+                        <div class="ring-wrapper">
+                            <svg class="ring-svg" viewBox="0 0 120 120">
+                                <circle class="ring-track" cx="60" cy="60" r="${RING_RADIUS}"></circle>
+                                <circle
+                                    id="ring-${timer.id}"
+                                    class="ring-progress"
+                                    cx="60" cy="60" r="${RING_RADIUS}"
+                                    stroke-dasharray="${RING_CIRCUMFERENCE}"
+                                    stroke-dashoffset="0"
+                                ></circle>
+                            </svg>
+                            <div class="time-overlay">
+                                <div id="time-${timer.id}" class="time-display">${formatTime(timer.remainingSeconds)}</div>
+                                <div id="preset-${timer.id}" class="preset-display">設定: ${Math.floor(timer.initialSeconds / 60)}分</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card-controls">
+                        <div class="adjust-row">
+                            <button type="button" class="btn-adjust" onclick="adjustTime(${timer.id}, -300)" title="5分減らす">-5分</button>
+                            <button type="button" class="btn-adjust is-minor" onclick="adjustTime(${timer.id}, -60)" title="1分減らす">-1分</button>
+                            <button type="button" class="btn-adjust is-minor" onclick="adjustTime(${timer.id}, 60)" title="1分増やす">+1分</button>
+                            <button type="button" class="btn-adjust" onclick="adjustTime(${timer.id}, 300)" title="5分増やす">+5分</button>
+                        </div>
+
+                        <div class="action-row">
+                            <button type="button" id="toggle-btn-${timer.id}" class="btn-primary" onclick="toggleTimer(${timer.id})"></button>
+                            <button type="button" class="btn-reset" onclick="resetTimer(${timer.id})" title="初期時間に戻す">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+                                    <path d="M3 3v5h5"></path>
+                                </svg>
+                                <span>リセット</span>
+                            </button>
+                        </div>
+                    </div>
+                </section>
+            `).join('');
+
+            timers.forEach(t => updateCardUI(t.id));
+        }
+
+        /**
+         * 単一トークンクラスのみを使用してカードUIを更新
+         */
+        function updateCardUI(id) {
+            const timer = timers[id];
+            const cardEl = document.getElementById(`timer-card-${id}`);
+            const timeEl = document.getElementById(`time-${id}`);
+            const presetEl = document.getElementById(`preset-${id}`);
+            const ringEl = document.getElementById(`ring-${id}`);
+            const toggleBtn = document.getElementById(`toggle-btn-${id}`);
+            const statusEl = document.getElementById(`status-${id}`);
+
+            timeEl.textContent = formatTime(timer.remainingSeconds);
+
+            const initMins = Math.floor(timer.initialSeconds / 60);
+            const initSecs = timer.initialSeconds % 60;
+            presetEl.textContent = initSecs > 0
+                ? `設定: ${initMins}分${initSecs}秒`
+                : `設定: ${initMins}分`;
+
+            const progress = timer.initialSeconds > 0
+                ? Math.max(0, Math.min(1, timer.remainingSeconds / timer.initialSeconds))
+                : 0;
+            ringEl.style.strokeDashoffset = RING_CIRCUMFERENCE * (1 - progress);
+
+            // 状態クラスを単一トークンで切り替え
+            cardEl.classList.toggle('is-running', timer.isRunning);
+            cardEl.classList.toggle('is-finished', timer.isFinished);
+
+            if (timer.isFinished) {
+                statusEl.textContent = '時間終了！';
+                toggleBtn.innerHTML = `
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                    <span>停止</span>
+                `;
+            } else if (timer.isRunning) {
+                statusEl.textContent = '計測中';
+                toggleBtn.innerHTML = `
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                        <rect x="6" y="4" width="4" height="16" rx="1"></rect>
+                        <rect x="14" y="4" width="4" height="16" rx="1"></rect>
+                    </svg>
+                    <span>一時停止</span>
+                `;
+            } else {
+                const isPaused = timer.remainingSeconds < timer.initialSeconds && timer.remainingSeconds > 0;
+                statusEl.textContent = isPaused ? '一時停止' : '待機中';
+                toggleBtn.innerHTML = `
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                        <polygon points="6 4 20 12 6 20 6 4"></polygon>
+                    </svg>
+                    <span>${isPaused ? '再開' : 'スタート'}</span>
+                `;
+            }
+        }
+
+        /**
+         * 時間増減（±5分 / ±1分）
+         */
+        function adjustTime(id, deltaSeconds) {
+            soundManager.init();
+            const timer = timers[id];
+
+            if (timer.isFinished) {
+                timer.isFinished = false;
+                checkAndStopGlobalAlarm();
+            }
+
+            const MAX_SECONDS = 99 * 60 + 59;
+
+            if (timer.isRunning) {
+                const nextRemaining = Math.max(0, Math.min(MAX_SECONDS, timer.remainingSeconds + deltaSeconds));
+                timer.remainingSeconds = nextRemaining;
+                timer.endTime = Date.now() + nextRemaining * 1000;
+                if (nextRemaining > timer.initialSeconds) {
+                    timer.initialSeconds = nextRemaining;
+                }
+            } else {
+                const isAtInitial = Math.abs(timer.remainingSeconds - timer.initialSeconds) < 0.01;
+                if (isAtInitial) {
+                    const nextVal = Math.max(60, Math.min(MAX_SECONDS, timer.initialSeconds + deltaSeconds));
+                    timer.initialSeconds = nextVal;
+                    timer.remainingSeconds = nextVal;
+                } else {
+                    const nextRem = Math.max(0, Math.min(MAX_SECONDS, timer.remainingSeconds + deltaSeconds));
+                    timer.remainingSeconds = nextRem;
+                    if (nextRem > timer.initialSeconds) {
+                        timer.initialSeconds = nextRem;
+                    }
+                }
+            }
+
+            updateCardUI(id);
+        }
+
+        /**
+         * スタート / 一時停止 / アラーム停止
+         */
+        function toggleTimer(id) {
+            soundManager.init();
+            const timer = timers[id];
+
+            if (timer.isFinished) {
+                resetTimer(id);
+                return;
+            }
+
+            if (timer.isRunning) {
+                timer.remainingSeconds = Math.max(0, (timer.endTime - Date.now()) / 1000);
+                timer.isRunning = false;
+                timer.endTime = null;
+            } else {
+                if (timer.remainingSeconds <= 0) {
+                    timer.remainingSeconds = timer.initialSeconds;
+                }
+                timer.isRunning = true;
+                timer.endTime = Date.now() + timer.remainingSeconds * 1000;
+            }
+
+            updateCardUI(id);
+        }
+
+        /**
+         * 個別リセット
+         */
+        function resetTimer(id) {
+            const timer = timers[id];
+            timer.isRunning = false;
+            timer.isFinished = false;
+            timer.endTime = null;
+            timer.remainingSeconds = timer.initialSeconds;
+
+            checkAndStopGlobalAlarm();
+            updateCardUI(id);
+        }
+
+        function checkAndStopGlobalAlarm() {
+            if (!timers.some(t => t.isFinished)) {
+                soundManager.stopAlarmLoop();
+            }
+        }
+
+        function updateLabel(id, newValue) {
+            const trimmed = newValue.trim();
+            timers[id].label = trimmed || TIMER_CONFIGS[id].defaultLabel;
+            document.getElementById(`label-${id}`).value = timers[id].label;
+        }
+
+        /**
+         * メインカウントダウンループ
+         */
+        function tick() {
+            const now = Date.now();
+            timers.forEach(timer => {
+                if (timer.isRunning && timer.endTime !== null) {
+                    const left = (timer.endTime - now) / 1000;
+                    if (left <= 0) {
+                        timer.remainingSeconds = 0;
+                        timer.isRunning = false;
+                        timer.isFinished = true;
+                        timer.endTime = null;
+                        soundManager.startAlarmLoop();
+                        showToast(`「${timer.label}」が終了しました！`);
+                        updateCardUI(timer.id);
+                    } else {
+                        const prevCeil = Math.ceil(timer.remainingSeconds);
+                        const nextCeil = Math.ceil(left);
+                        timer.remainingSeconds = left;
+
+                        if (prevCeil !== nextCeil) {
+                            updateCardUI(timer.id);
+                        } else {
+                            const ringEl = document.getElementById(`ring-${timer.id}`);
+                            if (ringEl && timer.initialSeconds > 0) {
+                                const progress = Math.max(0, Math.min(1, left / timer.initialSeconds));
+                                ringEl.style.strokeDashoffset = RING_CIRCUMFERENCE * (1 - progress);
+                            }
+                        }
+                    }
+                }
+            });
+            requestAnimationFrame(tick);
+        }
+
+        /**
+         * ヘッダーボタン初期化
+         */
+        function initHeaderControls() {
+            const soundBtn = document.getElementById('soundToggleBtn');
+            const themeBtn = document.getElementById('themeToggleBtn');
+            const resetAllBtn = document.getElementById('resetAllBtn');
+
+            const updateSoundIcon = () => {
+                soundBtn.innerHTML = soundManager.enabled
+                    ? `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>`
+                    : `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line></svg>`;
+            };
+
+            const updateThemeIcon = () => {
+                const isDark = document.documentElement.classList.contains('dark');
+                themeBtn.innerHTML = isDark
+                    ? `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2"></path><path d="M12 20v2"></path><path d="m4.93 4.93 1.41 1.41"></path><path d="m17.66 17.66 1.41 1.41"></path><path d="M2 12h2"></path><path d="M20 12h2"></path><path d="m6.34 17.66-1.41 1.41"></path><path d="m19.07 4.93-1.41 1.41"></path></svg>`
+                    : `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path></svg>`;
+            };
+
+            soundBtn.addEventListener('click', () => {
+                soundManager.enabled = !soundManager.enabled;
+                if (!soundManager.enabled) {
+                    soundManager.stopAlarmLoop();
+                } else {
+                    soundManager.playChime();
+                }
+                updateSoundIcon();
+                showToast(soundManager.enabled ? 'アラーム音: オン' : 'アラーム音: ミュート');
+            });
+
+            themeBtn.addEventListener('click', () => {
+                document.documentElement.classList.toggle('dark');
+                updateThemeIcon();
+            });
+
+            resetAllBtn.addEventListener('click', () => {
+                timers.forEach(t => resetTimer(t.id));
+                showToast('すべてのタイマーをリセットしました');
+            });
+
+            updateSoundIcon();
+            updateThemeIcon();
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            initHeaderControls();
+            renderInitialCards();
+            requestAnimationFrame(tick);
+        });
+    </script>
+</body>
+</html>
