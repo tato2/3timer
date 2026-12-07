@@ -675,7 +675,39 @@
             }
         }
 
+        /**
+         * Screen Wake Lock API による画面スリープ防止管理
+         */
+        class WakeLockManager {
+            constructor() {
+                this.wakeLock = null;
+            }
+
+            async update(shouldLock) {
+                if (!('wakeLock' in navigator)) return;
+
+                if (shouldLock && !this.wakeLock) {
+                    try {
+                        this.wakeLock = await navigator.wakeLock.request('screen');
+                        this.wakeLock.addEventListener('release', () => {
+                            this.wakeLock = null;
+                        });
+                    } catch (e) {
+                        // バッテリー残量極少時や省電力モード時の拒否は無視
+                    }
+                } else if (!shouldLock && this.wakeLock) {
+                    try {
+                        await this.wakeLock.release();
+                        this.wakeLock = null;
+                    } catch (e) {
+                        this.wakeLock = null;
+                    }
+                }
+            }
+        }
+
         const soundManager = new SoundManager();
+        const wakeLockManager = new WakeLockManager();
 
         // 3つのタイマー初期設定
         const TIMER_CONFIGS = [
@@ -698,6 +730,14 @@
 
         const RING_RADIUS = 52;
         const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+
+        /**
+         * いずれかのタイマーが計測中ならスリープを防止
+         */
+        function syncWakeLock() {
+            const anyRunning = timers.some(t => t.isRunning);
+            wakeLockManager.update(anyRunning);
+        }
 
         /**
          * 秒数を MM:SS または H:MM:SS に整形
@@ -918,6 +958,7 @@
             }
 
             updateCardUI(id);
+            syncWakeLock();
         }
 
         /**
@@ -933,6 +974,7 @@
 
             checkAndStopGlobalAlarm();
             updateCardUI(id);
+            syncWakeLock();
         }
 
         function checkAndStopGlobalAlarm() {
@@ -963,6 +1005,7 @@
                         soundManager.startAlarmLoop();
                         showToast(`「${timer.label}」が終了しました！`);
                         updateCardUI(timer.id);
+                        syncWakeLock();
                     } else {
                         const prevCeil = Math.ceil(timer.remainingSeconds);
                         const nextCeil = Math.ceil(left);
@@ -1039,6 +1082,13 @@
             initHeaderControls();
             renderInitialCards();
             requestAnimationFrame(tick);
+
+            // 別タブから戻った際に計測中ならスリープ防止を再取得
+            document.addEventListener('visibilitychange', () => {
+                if (document.visibilityState === 'visible') {
+                    syncWakeLock();
+                }
+            });
         });
     </script>
 </body>
