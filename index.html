@@ -552,7 +552,8 @@
                     <polyline points="12 6 12 12 16 14"></polyline>
                 </svg>
             </div>
-            <h1 class="brand-title">3連マルチタイマー</h1>
+            <h1 class="brand-title">タイマー</h1>
+            <span id="headerDate" class="header-date"></span>
         </div>
 
         <div class="header-actions">
@@ -575,6 +576,19 @@
     <div id="toast" class="toast"></div>
 
     <script>
+        const STORAGE_KEY = 'three_multi_timer_state_v1';
+
+        function updateHeaderDate() {
+            const dateEl = document.getElementById('headerDate');
+            if (!dateEl) return;
+            const now = new Date();
+            const days = ['日', '月', '火', '水', '木', '金', '土'];
+            const month = now.getMonth() + 1;
+            const date = now.getDate();
+            const day = days[now.getDay()];
+            dateEl.textContent = `${month}/${date}(${day})`;
+        }
+
         /**
          * Web Audio API を使用した優しいアラーム音管理
          */
@@ -728,7 +742,7 @@
 
         // 3つのタイマー初期設定
         const TIMER_CONFIGS = [
-            { themeClass: 'theme-indigo', defaultLabel: 'Youtube', defaultMinutes: 60 },
+            { themeClass: 'theme-indigo', defaultLabel: 'Youtube', defaultMinutes: 30 },
             { themeClass: 'theme-emerald', defaultLabel: 'ショート動画', defaultMinutes: 30 },
             { themeClass: 'theme-amber', defaultLabel: 'ゲーム', defaultMinutes: 90 }
         ];
@@ -747,6 +761,94 @@
 
         const RING_RADIUS = 52;
         const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+
+        /**
+         * localStorage へ現在の状態を保存
+         */
+        function saveState() {
+            try {
+                const payload = {
+                    soundEnabled: soundManager.enabled,
+                    isDark: document.documentElement.classList.contains('dark'),
+                    timers: timers.map(t => ({
+                        id: t.id,
+                        label: t.label,
+                        initialSeconds: t.initialSeconds,
+                        remainingSeconds: t.remainingSeconds,
+                        isRunning: t.isRunning,
+                        isFinished: t.isFinished,
+                        endTime: t.endTime,
+                        lastNotifiedSecond: t.lastNotifiedSecond
+                    }))
+                };
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+            } catch (e) {
+                // ストレージ制限環境は無視
+            }
+        }
+
+        /**
+         * localStorage から状態を復元
+         */
+        function loadState() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (!raw) return;
+
+                const data = JSON.parse(raw);
+
+                if (typeof data.soundEnabled === 'boolean') {
+                    soundManager.enabled = data.soundEnabled;
+                }
+                if (typeof data.isDark === 'boolean') {
+                    document.documentElement.classList.toggle('dark', data.isDark);
+                }
+
+                if (Array.isArray(data.timers)) {
+                    const now = Date.now();
+                    data.timers.forEach((saved, idx) => {
+                        const timer = timers[idx];
+                        if (!timer || !saved) return;
+
+                        if (typeof saved.label === 'string' && saved.label.trim()) {
+                            timer.label = saved.label;
+                        }
+                        if (typeof saved.initialSeconds === 'number' && saved.initialSeconds > 0) {
+                            timer.initialSeconds = saved.initialSeconds;
+                        }
+
+                        if (saved.isRunning && typeof saved.endTime === 'number') {
+                            const left = (saved.endTime - now) / 1000;
+                            if (left > 0) {
+                                // リロード後もまだ残り時間がある場合：そのまま計測継続
+                                timer.isRunning = true;
+                                timer.isFinished = false;
+                                timer.endTime = saved.endTime;
+                                timer.remainingSeconds = left;
+                                timer.lastNotifiedSecond = Math.ceil(left);
+                            } else {
+                                // リロードしている間に0秒を過ぎていた場合：終了状態にする
+                                timer.isRunning = false;
+                                timer.isFinished = true;
+                                timer.endTime = null;
+                                timer.remainingSeconds = 0;
+                                timer.lastNotifiedSecond = 0;
+                            }
+                        } else {
+                            timer.isRunning = false;
+                            timer.isFinished = Boolean(saved.isFinished);
+                            timer.endTime = null;
+                            timer.remainingSeconds = typeof saved.remainingSeconds === 'number'
+                                ? Math.max(0, saved.remainingSeconds)
+                                : timer.initialSeconds;
+                            timer.lastNotifiedSecond = Math.ceil(timer.remainingSeconds);
+                        }
+                    });
+                }
+            } catch (e) {
+                // 破損データ時は初期値のまま起動
+            }
+        }
 
         /**
          * いずれかのタイマーが計測中ならスリープを防止
@@ -796,7 +898,7 @@
                             type="text"
                             id="label-${timer.id}"
                             class="label-input"
-                            value="${timer.label}"
+                            value="${timer.label.replace(/"/g, '&quot;')}"
                             maxlength="20"
                             aria-label="タイマー名"
                             onchange="updateLabel(${timer.id}, this.value)"
@@ -873,7 +975,6 @@
                 : 0;
             ringEl.style.strokeDashoffset = RING_CIRCUMFERENCE * (1 - progress);
 
-            // 状態クラスを単一トークンで切り替え
             cardEl.classList.toggle('is-running', timer.isRunning);
             cardEl.classList.toggle('is-finished', timer.isFinished);
 
@@ -946,6 +1047,7 @@
             // 手動変更直後の値では即鳴りしないよう記録を更新
             timer.lastNotifiedSecond = Math.ceil(timer.remainingSeconds);
             updateCardUI(id);
+            saveState();
         }
 
         /**
@@ -976,6 +1078,7 @@
 
             updateCardUI(id);
             syncWakeLock();
+            saveState();
         }
 
         /**
@@ -992,6 +1095,7 @@
             checkAndStopGlobalAlarm();
             updateCardUI(id);
             syncWakeLock();
+            saveState();
         }
 
         function checkAndStopGlobalAlarm() {
@@ -1004,6 +1108,7 @@
             const trimmed = newValue.trim();
             timers[id].label = trimmed || TIMER_CONFIGS[id].defaultLabel;
             document.getElementById(`label-${id}`).value = timers[id].label;
+            saveState();
         }
 
         /**
@@ -1023,6 +1128,7 @@
                         showToast(`「${timer.label}」が終了しました！`);
                         updateCardUI(timer.id);
                         syncWakeLock();
+                        saveState();
                     } else {
                         const prevCeil = Math.ceil(timer.remainingSeconds);
                         const nextCeil = Math.ceil(left);
@@ -1035,7 +1141,7 @@
                                 if (nextCeil <= 60 * 30) {
                                     // 残り分数 ÷ 5 回連続で鳴らす（5分→1回、10分→2回）
                                     soundManager.playChimeTimes(nextCeil / 300);
-                                    showToast(`「${timer.label}」残り${nextCeil / 60}分`);                                    
+                                    showToast(`「${timer.label}」残り${nextCeil / 60}分`);
                                 }
                             }
                             updateCardUI(timer.id);
@@ -1081,12 +1187,14 @@
                     soundManager.playChime();
                 }
                 updateSoundIcon();
+                saveState();
                 showToast(soundManager.enabled ? 'アラーム音: オン' : 'アラーム音: ミュート');
             });
 
             themeBtn.addEventListener('click', () => {
                 document.documentElement.classList.toggle('dark');
                 updateThemeIcon();
+                saveState();
             });
 
             resetAllBtn.addEventListener('click', () => {
@@ -1099,8 +1207,22 @@
         }
 
         window.addEventListener('DOMContentLoaded', () => {
+            updateHeaderDate();
+            setInterval(updateHeaderDate, 60_000); // 日付変更を自動反映
+
+            loadState();
             initHeaderControls();
             renderInitialCards();
+            syncWakeLock();
+            saveState();
+
+            // リロード時にすでに終了しているタイマーがあれば通知
+            const finishedTimers = timers.filter(t => t.isFinished);
+            if (finishedTimers.length > 0) {
+                soundManager.startAlarmLoop();
+                showToast(`「${finishedTimers[0].label}」が終了しています`);
+            }
+
             requestAnimationFrame(tick);
 
             // 別タブから戻った際に計測中ならスリープ防止を再取得
