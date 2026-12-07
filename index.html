@@ -583,6 +583,7 @@
                 this.ctx = null;
                 this.enabled = true;
                 this.activeInterval = null;
+                this.alarmTimeout = null;
             }
 
             init() {
@@ -668,18 +669,25 @@
                 }
             }
 
+            // 終了アラームを繰り返し鳴らす（1分で自動停止）
             startAlarmLoop() {
                 if (this.activeInterval) return;
+                const ALARM_DURATION_MS = 60 * 1000;
                 this.playChime();
                 this.activeInterval = setInterval(() => {
                     this.playChime();
                 }, 1800);
+                this.alarmTimeout = setTimeout(() => this.stopAlarmLoop(), ALARM_DURATION_MS);
             }
 
             stopAlarmLoop() {
                 if (this.activeInterval) {
                     clearInterval(this.activeInterval);
                     this.activeInterval = null;
+                }
+                if (this.alarmTimeout) {
+                    clearTimeout(this.alarmTimeout);
+                    this.alarmTimeout = null;
                 }
             }
         }
@@ -1024,9 +1032,11 @@
                             // 残り時間が5の倍数分（300秒の倍数）になった瞬間に通知音を鳴らす
                             if (nextCeil > 0 && nextCeil % 300 === 0 && timer.lastNotifiedSecond !== nextCeil) {
                                 timer.lastNotifiedSecond = nextCeil;
-                                // 残り分数 ÷ 5 回連続で鳴らす（5分→1回、10分→2回）
-                                soundManager.playChimeTimes(nextCeil / 300);
-                                showToast(`「${timer.label}」残り${nextCeil / 60}分`);
+                                if (nextCeil <= 60 * 30) {
+                                    // 残り分数 ÷ 5 回連続で鳴らす（5分→1回、10分→2回）
+                                    soundManager.playChimeTimes(nextCeil / 300);
+                                    showToast(`「${timer.label}」残り${nextCeil / 60}分`);                                    
+                                }
                             }
                             updateCardUI(timer.id);
                         } else {
