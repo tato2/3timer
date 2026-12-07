@@ -631,13 +631,13 @@
             }
 
             // 終了時のアラーム音
-            playChime() {
+            // freqs を省略すると終了アラーム用の高い和音
+            playChime(delay = 0, freqs = [1046.50, 1318.51, 1567.98] /* C6, E6, G6 */) {
                 if (!this.enabled) return;
                 try {
                     this.init();
                     if (!this.ctx) return;
-                    const now = this.ctx.currentTime;
-                    const freqs = [1046.50, 1318.51, 1567.98]; // C6, E6, G6
+                    const now = this.ctx.currentTime + delay;
 
                     freqs.forEach((freq, idx) => {
                         const osc = this.ctx.createOscillator();
@@ -656,6 +656,15 @@
                     });
                 } catch (e) {
                     // 再生エラーは無視
+                }
+            }
+
+            // チャイムを指定回数連続で鳴らす
+            playChimeTimes(count) {
+                const CHIME_GAP = 1.3; // 秒（1回のチャイムは約1.1秒）
+                const LOW_FREQS = [523.25, 659.25, 783.99]; // C5, E5, G5（終了アラームの1オクターブ下）
+                for (let i = 0; i < count; i++) {
+                    this.playChime(i * CHIME_GAP, LOW_FREQS);
                 }
             }
 
@@ -1015,7 +1024,8 @@
                             // 残り時間が5の倍数分（300秒の倍数）になった瞬間に通知音を鳴らす
                             if (nextCeil > 0 && nextCeil % 300 === 0 && timer.lastNotifiedSecond !== nextCeil) {
                                 timer.lastNotifiedSecond = nextCeil;
-                                soundManager.playIntervalBeep();
+                                // 残り分数 ÷ 5 回連続で鳴らす（5分→1回、10分→2回）
+                                soundManager.playChimeTimes(nextCeil / 300);
                                 showToast(`「${timer.label}」残り${nextCeil / 60}分`);
                             }
                             updateCardUI(timer.id);
