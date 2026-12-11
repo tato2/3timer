@@ -276,7 +276,7 @@
         .ring-wrapper {
             position: relative;
             height: 100%;
-            max-height: 115px;
+            max-height: 135px;
             aspect-ratio: 1 / 1;
             display: flex;
             align-items: center;
@@ -285,7 +285,7 @@
 
         @media (min-width: 768px) {
             .ring-wrapper {
-                max-height: 210px;
+                max-height: 260px;
             }
         }
 
@@ -326,7 +326,7 @@
         }
 
         .time-display {
-            font-size: 26px;
+            font-size: 30px;
             font-weight: 800;
             line-height: 1.1;
             letter-spacing: -0.02em;
@@ -336,7 +336,7 @@
 
         @media (min-width: 768px) {
             .time-display {
-                font-size: 46px;
+                font-size: 58px;
             }
         }
 
@@ -1138,7 +1138,7 @@
                             // 残り時間が5の倍数分（300秒の倍数）になった瞬間に通知音を鳴らす
                             if (nextCeil > 0 && nextCeil % 300 === 0 && timer.lastNotifiedSecond !== nextCeil) {
                                 timer.lastNotifiedSecond = nextCeil;
-                                if (nextCeil <= 60 * 30) {
+                                if (nextCeil <= 60 * 15) {
                                     // 残り分数 ÷ 5 回連続で鳴らす（5分→1回、10分→2回）
                                     soundManager.playChimeTimes(nextCeil / 300);
                                     showToast(`「${timer.label}」残り${nextCeil / 60}分`);
